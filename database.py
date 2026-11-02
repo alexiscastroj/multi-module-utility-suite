@@ -1,0 +1,47 @@
+import sqlite3
+import os
+import hashlib
+
+def init_db():
+    conn = sqlite3.connect("project_users.db")
+    cursor = conn.cursor()
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        salt TEXT NOT NULL,
+        password_hash TEXT NOT NULL
+        )
+    ''')
+    conn.commit()
+    conn.close()
+    print("Database file initialized and checked successfully.")
+
+def create_account(user_name, user_pass):
+    connection = sqlite3.connect("project_users.db")
+    cursor = connection.cursor()
+    generated_salt = os.urandom(16).hex()
+    combined = generated_salt + user_pass
+    encoded = combined.encode('utf-8')
+    scrambled_hash = hashlib.sha256(encoded).hexdigest()
+    cursor.execute("INSERT INTO users (username, salt, password_hash) VALUES (?, ?, ?)", (user_name, generated_salt, scrambled_hash))
+    connection.commit()
+    connection.close()
+
+def check_user_credentials(user_name, user_pass):
+    connection = sqlite3.connect("project_users.db")
+    cursor = connection.cursor()
+    cursor.execute("SELECT salt, password_hash FROM users WHERE username = ?", (user_name,))
+    row = cursor.fetchone()
+    connection.close()
+    if row is None:
+        return False
+    db_salt = row[0]
+    stored_hash = row[1]
+    login_combined = db_salt + user_pass
+    encoded_login = login_combined.encode('utf-8')
+    calculated_hash = hashlib.sha256(encoded_login).hexdigest()
+    if stored_hash == calculated_hash:
+        return True
+    else:
+        return False
