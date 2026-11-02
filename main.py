@@ -1,3 +1,5 @@
+import sys
+sys.path.insert(0, 'faker_lib.zip')
 import tkinter as tk
 from tkinter import messagebox
 import database

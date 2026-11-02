@@ -1,4 +1,4 @@
-# Fake Data Generator
+# Secure Authentication Gateway & Cryptographic Identity Dashboard
 
 A standalone, professional-grade desktop application featuring a secure user account infrastructure and a dynamic, data-driven identity badge generation utility workspace.
 
