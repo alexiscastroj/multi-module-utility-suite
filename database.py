@@ -41,9 +41,14 @@ def create_account(user_name, user_pass):
     combined = generated_salt + user_pass
     encoded = combined.encode('utf-8')
     scrambled_hash = hashlib.sha256(encoded).hexdigest()
-    cursor.execute("INSERT INTO users (username, salt, password_hash) VALUES (?, ?, ?)", (user_name, generated_salt, scrambled_hash))
-    connection.commit()
-    connection.close()
+    try:
+        cursor.execute("INSERT INTO users (username, salt, password_hash) VALUES (?, ?, ?)", (user_name, generated_salt, scrambled_hash))
+        connection.commit()
+        connection.close()
+        return True
+    except sqlite3.IntegrityError:
+        connection.close()
+        return False
 
 def check_user_credentials(user_name, user_pass):
     connection = sqlite3.connect("project_users.db")
