@@ -6,6 +6,22 @@ def init_db():
     conn = sqlite3.connect("project_users.db")
     cursor = conn.cursor()
     cursor.execute('''
+    CREATE TABLE IF NOT EXISTS url_shortening (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            url_long TEXT,
+            url_short TEXT
+            )
+    ''')
+    cursor.execute('''
+    CREATE TABLE IF NOT EXISTS sms_email (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_type TEXT,
+            recipient TEXT,
+            subject TEXT,
+            body TEXT
+            )
+    ''')
+    cursor.execute('''
         CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT UNIQUE NOT NULL,
@@ -14,22 +30,22 @@ def init_db():
         )
     ''')
     cursor.execute('''
-    CREATE TABLE IF NOT EXISTS fake_profiles (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT,
-            email TEXT,
-            phone TEXT,
-            issue_date TEXT,
-            expiry_date TEXT,
-            address TEXT,
-            job_title TEXT,
-            company TEXT,
-            dob TEXT,
-            blood_type TEXT,
-            nationality TEXT,
-            serial_no TEXT
-            )
-    ''')
+        CREATE TABLE IF NOT EXISTS fake_profiles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT,
+                email TEXT,
+                phone TEXT,
+                issue_date TEXT,
+                expiry_date TEXT,
+                address TEXT,
+                job_title TEXT,
+                company TEXT,
+                dob TEXT,
+                blood_type TEXT,
+                nationality TEXT,
+                serial_no TEXT
+                )
+        ''')
     conn.commit()
     conn.close()
     print("Database file initialized and checked successfully.")
@@ -68,6 +84,7 @@ def check_user_credentials(user_name, user_pass):
     else:
         return False
 
+#FAKE DATA
 def save_profile(name, email, phone, issue_date, expiry_date, address, job_title, company, dob, blood_type, nationality, serial_no):
     conn = sqlite3.connect("project_users.db")
     cursor = conn.cursor()
@@ -84,6 +101,46 @@ def fetch_all_profiles():
     cursor = conn.cursor()
     cursor.execute('''
     SELECT * FROM fake_profiles 
+    ORDER BY id DESC
+    ''')
+    records = cursor.fetchall()
+    conn.close()
+    return records
+
+#URL SHORTENER
+def save_url(url_long, url_short):
+    conn = sqlite3.connect("project_users.db")
+    cursor = conn.cursor()
+    cursor.execute('''INSERT INTO url_shortening (url_long, url_short) VALUES (?, ?)''', (url_long, url_short))
+    conn.commit()
+    conn.close()
+
+def fetch_all_url():
+    conn = sqlite3.connect("project_users.db")
+    cursor = conn.cursor()
+    cursor.execute('''
+    SELECT * FROM url_shortening 
+    ORDER BY id DESC
+    ''')
+    records = cursor.fetchall()
+    conn.close()
+    return records
+
+#SMS AND EMAIL
+def save_message(message_type, recipient, subject, body):
+    conn = sqlite3.connect("project_users.db")
+    cursor = conn.cursor()
+    cursor.execute('''
+    INSERT INTO sms_email (message_type, recipient, subject, body) VALUES (?, ?, ?, ?)
+    ''', (message_type, recipient, subject, body))
+    conn.commit()
+    conn.close()
+
+def fetch_all_message():
+    conn = sqlite3.connect("project_users.db")
+    cursor = conn.cursor()
+    cursor.execute('''
+    SELECT * FROM sms_email 
     ORDER BY id DESC
     ''')
     records = cursor.fetchall()
