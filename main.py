@@ -284,7 +284,7 @@ def dispatch_telegram_api(recipient, body):
     chat_id = recipient if recipient.lstrip("-").isdigit() else "".strip()
 
     req = urllib.request.Request(
-        f"https://telegram.org/{bot_token}/sendMessage",
+        f"https://api.telegram.org/bot{bot_token}/sendMessage",
         data=json.dumps({
             "chat_id": chat_id,
             "text": f"✦ Utilities Hub Alert ✦\n\n{body}"
