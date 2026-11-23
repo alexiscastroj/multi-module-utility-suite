@@ -6,6 +6,7 @@ from faker import Faker
 import random
 import urllib.request
 import urllib.parse
+import json
 
 fake = Faker()
 
@@ -206,6 +207,94 @@ def show_url_shortener():
     url_log_container.pack_propagate(False)
 
 #SMS & EMAIL FUNCTIONS
+def dispatch_brevo_api(recipient, subject, body):
+    api_key = ""
+    sender_email = ""
+
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=json.dumps({
+            "sender": {"name": "Utilities Hub", "email": sender_email},
+            "to": [{"email": recipient}],
+            "subject": subject if subject else "(No Subject)",
+            "textContent": body
+        }).encode("utf-8"),
+        headers={
+            "accept": "application/json",
+            "api-key": api_key,
+            "content-type": "application/json",
+            "User-Agent": "Mozilla/5.0"
+        },
+        method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        return res.status
+
+def dispatch_email_api(recipient, subject, body):
+    api_token = ""
+    sandbox_id = ""
+
+    req = urllib.request.Request(
+        f"https://sandbox.api.mailtrap.io/api/send/{sandbox_id}",
+        data=json.dumps({
+            "from": {"email": "utilities@hallownest.demo", "name": "Utilities Hub"},
+            "to": [{"email": recipient}],
+            "subject": subject if subject else "(No Subject)",
+            "text": body
+        }).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_token}",
+            "Content-Type": "application/json",
+            "User-Agent": "Mozilla/5.0"
+        },
+        method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        return res.status
+    
+def dispatch_sms_api(recipient, body):
+    api_key = "".strip()
+    base_url = "".strip()  # e.g. ://infobip.com
+
+    # Convert local PH format (0917...) to international format (63917...)
+    phone = "63" + recipient[1:] if recipient.startswith("09") else recipient
+
+    req = urllib.request.Request(
+        f"https://{base_url}/sms/2/text/advanced",
+        data=json.dumps({
+            "messages": [{
+                "destinations": [{"to": phone}],
+                "from": "ServiceSMS",
+                "text": body
+            }]
+        }).encode("utf-8"),
+        headers={
+            "Authorization": f"App {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0"
+        },
+        method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        return res.status
+
+def dispatch_telegram_api(recipient, body):
+    bot_token = "".strip()
+    chat_id = recipient if recipient.lstrip("-").isdigit() else "".strip()
+
+    req = urllib.request.Request(
+        f"https://telegram.org/{bot_token}/sendMessage",
+        data=json.dumps({
+            "chat_id": chat_id,
+            "text": f"✦ Utilities Hub Alert ✦\n\n{body}"
+        }).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        return res.status
+
 def send_message(mode_var, recipient_entry, subject_entry, body_text):
     msg_type = mode_var.get()
     recipient = recipient_entry.get().strip()
@@ -215,18 +304,85 @@ def send_message(mode_var, recipient_entry, subject_entry, body_text):
     if recipient == "" or body == "":
         show_hk_popup("Input Error", "Recipient and Message cannot be empty!", "warning")
         return
-    if msg_type == "Email" and "@" not in recipient:
-            show_hk_popup("Input Error", "Please enter a valid email address!", "warning")
-            return
-    if msg_type == "SMS" and not recipient.isdigit():
-            show_hk_popup("Input Error", "Please enter digits only for SMS!", "warning")
-            return
+    if msg_type in ("Brevo Email", "Mailtrap Sandbox") and "@" not in recipient:
+        show_hk_popup("Input Error", "Please enter a valid email address!", "warning")
+        return
+    if msg_type == "Infobip SMS" and not recipient.isdigit():
+        show_hk_popup("Input Error", "Please enter digits only for SMS!", "warning")
+        return
+
+    try:
+        if msg_type == "Brevo Email":
+            dispatch_brevo_api(recipient, subject, body)
+        elif msg_type == "Mailtrap Sandbox":
+            dispatch_email_api(recipient, subject, body)
+        elif msg_type == "Infobip SMS":
+            dispatch_sms_api(recipient, body)
+        else:
+            dispatch_telegram_api(recipient, body)
+    except Exception as err:
+        show_hk_popup("API Error", f"Failed to send {msg_type}: {err}", "error")
+        return
 
     database.save_message(msg_type, recipient, subject, body)
     recipient_entry.delete(0, "end")
     subject_entry.delete(0, "end")
     body_text.delete("1.0", "end")
-    show_hk_popup("Sent", f"{msg_type} sent and saved to log!", "info")
+    show_hk_popup("Sent", f"{msg_type} dispatched via API and logged!", "info")
+
+def show_message_log(card_container):
+    for widget in card_container.winfo_children():
+        widget.destroy()
+    saved_msgs = database.fetch_all_message()
+
+    if not saved_msgs:
+        tk.Label(card_container, text="No messages sent yet!", font=("Georgia", 10, "italic"), fg=THEME["text_muted"], bg=THEME["bg_card"]).pack(pady=35)
+        return
+
+    header = tk.Label(card_container, text="✦ DISPATCH ARCHIVES ✦", font=("Georgia", 10, "bold"), bg=THEME["soul_bg"], fg=THEME["soul_accent"])
+    header.pack(fill="x", ipady=5)
+
+    scrollbar_y = tk.Scrollbar(card_container, orient="vertical")
+    scrollbar_y.pack(side="right", fill="y")
+
+    scrollbar_x = tk.Scrollbar(card_container, orient="horizontal")
+    scrollbar_x.pack(side="bottom", fill="x")
+
+    log_box = tk.Text(
+        card_container, bg=THEME["bg_card"], fg=THEME["text_title"],
+        font=("Courier", 9), relief="flat", bd=0, highlightthickness=0,
+        wrap="none", padx=10, pady=6, cursor="xterm",
+        selectbackground=THEME["soul_accent"], selectforeground=THEME["bg_main"],
+        yscrollcommand=scrollbar_y.set, xscrollcommand=scrollbar_x.set
+    )
+    log_box.pack(side="left", fill="both", expand=True)
+
+    scrollbar_y.config(command=log_box.yview)
+    scrollbar_x.config(command=log_box.xview)
+
+    log_box.tag_configure("accent", foreground=THEME["soul_accent"], font=("Courier", 9, "bold"))
+    log_box.tag_configure("even", background=THEME["bg_card"])
+    log_box.tag_configure("odd", background="#1B2230")
+
+    for idx, record in enumerate(saved_msgs):
+        m_id, msg_type, recipient, subject, body = record
+        row_tag = "even" if idx % 2 == 0 else "odd"
+        subj_part = f"Subject: {subject} │ " if subject else ""
+        log_box.insert("end", f" [{msg_type}] {recipient}", ("accent", row_tag))
+        log_box.insert("end", f"  │  {subj_part}{body} \n", (row_tag,))
+
+    log_box.tag_raise("sel")
+    log_box.bind("<Button-1>", lambda e: log_box.focus_set())
+
+    def copy_selection(event=None):
+        if log_box.tag_ranges("sel"):
+            window.clipboard_clear()
+            window.clipboard_append(log_box.get("sel.first", "sel.last"))
+        return "break"
+
+    log_box.bind("<Control-c>", copy_selection)
+    log_box.bind("<Control-C>", copy_selection)
+    log_box.config(state="disabled")
 
 def show_sms_email():
     clear_window()
@@ -242,55 +398,84 @@ def show_sms_email():
     logout_button = create_rounded_button(top_bar, "Logout", show_login, THEME["crimson_bg"], THEME["crimson_fg"], THEME["crimson_hover"], width=80, height=28, radius=14, border_color=THEME["crimson_fg"])
     logout_button.pack(side="right")
 
-    msg_frame = tk.Frame(window, bg=THEME["bg_card"], width=460, highlightbackground=THEME["border"], highlightthickness=2)
-    msg_frame.pack(pady=15)
+    msg_frame = tk.Frame(window, bg=THEME["bg_card"], width=480, highlightbackground=THEME["border"], highlightthickness=2)
+    msg_frame.pack(pady=10)
 
     header_bar = tk.Label(msg_frame, text="✦ SMS & EMAIL DISPATCHER ✦", font=("Georgia", 11, "bold"), bg=THEME["soul_bg"], fg=THEME["soul_accent"])
-    header_bar.pack(fill="x", ipady=10)
+    header_bar.pack(fill="x", ipady=8)
 
-    form_body = tk.Frame(msg_frame, bg=THEME["bg_card"], padx=30, pady=20)
+    form_body = tk.Frame(msg_frame, bg=THEME["bg_card"], padx=28, pady=14)
     form_body.pack(fill="both")
 
-    mode_var = tk.StringVar(value="Email")
+    mode_var = tk.StringVar(value="Brevo Email")
     radio_frame = tk.Frame(form_body, bg=THEME["bg_card"])
-    radio_frame.pack(pady=(0, 10))
+    radio_frame.pack(pady=(0, 8))
 
     def update_mode():
-        if mode_var.get() == "Email":
-            email_rb.config(bg=THEME["soul_accent"], fg=THEME["bg_main"], selectcolor=THEME["soul_accent"])
-            sms_rb.config(bg=THEME["bg_input"], fg=THEME["text_muted"], selectcolor=THEME["bg_input"])
+        active = mode_var.get()
+        buttons = (
+            (brevo_rb, "Brevo Email"),
+            (mailtrap_rb, "Mailtrap Sandbox"),
+            (infobip_rb, "Infobip SMS"),
+            (telegram_rb, "Telegram")
+        )
+        for btn, val in buttons:
+            if active == val:
+                btn.config(bg=THEME["soul_accent"], fg=THEME["bg_main"], selectcolor=THEME["soul_accent"])
+            else:
+                btn.config(bg=THEME["bg_input"], fg=THEME["text_muted"], selectcolor=THEME["bg_input"])
+
+        if active in ("Infobip SMS", "Telegram"):
+            subject_entry.delete(0, "end")
+            subject_entry.config(state="disabled", disabledbackground="#06080B")
         else:
-            sms_rb.config(bg=THEME["soul_accent"], fg=THEME["bg_main"], selectcolor=THEME["soul_accent"])
-            email_rb.config(bg=THEME["bg_input"], fg=THEME["text_muted"], selectcolor=THEME["bg_input"])
+            subject_entry.config(state="normal", bg=THEME["bg_input"])
 
-    email_rb = tk.Radiobutton(radio_frame, text="✉  Email", variable=mode_var, value="Email", command=update_mode, indicatoron=0, width=14, pady=6, font=("Georgia", 10, "bold"), relief="flat", cursor="hand2")
-    email_rb.pack(side="left", padx=6)
+    brevo_rb = tk.Radiobutton(radio_frame, text="✉ Brevo", variable=mode_var, value="Brevo Email", command=update_mode, indicatoron=0, width=9, pady=5, font=("Georgia", 8, "bold"), relief="flat", cursor="hand2")
+    brevo_rb.pack(side="left", padx=3)
 
-    sms_rb = tk.Radiobutton(radio_frame, text="💬  SMS", variable=mode_var, value="SMS", command=update_mode, indicatoron=0, width=14, pady=6, font=("Georgia", 10, "bold"), relief="flat", cursor="hand2")
-    sms_rb.pack(side="left", padx=6)
+    mailtrap_rb = tk.Radiobutton(radio_frame, text="🧪 Sandbox", variable=mode_var, value="Mailtrap Sandbox", command=update_mode, indicatoron=0, width=10, pady=5, font=("Georgia", 8, "bold"), relief="flat", cursor="hand2")
+    mailtrap_rb.pack(side="left", padx=3)
+
+    infobip_rb = tk.Radiobutton(radio_frame, text="📱 Infobip", variable=mode_var, value="Infobip SMS", command=update_mode, indicatoron=0, width=10, pady=5, font=("Georgia", 8, "bold"), relief="flat", cursor="hand2")
+    infobip_rb.pack(side="left", padx=3)
+
+    telegram_rb = tk.Radiobutton(radio_frame, text="✈ Telegram", variable=mode_var, value="Telegram", command=update_mode, indicatoron=0, width=11, pady=5, font=("Georgia", 8, "bold"), relief="flat", cursor="hand2")
+    telegram_rb.pack(side="left", padx=3)
+
+    recipient_label = tk.Label(form_body, text="Recipient (Email or Phone):", font=("Georgia", 9, "bold"), bg=THEME["bg_card"], fg=THEME["text_muted"])
+    recipient_label.pack(anchor="w", pady=(3, 2))
+
+    recipient_entry = tk.Entry(form_body, font=("Georgia", 10), relief="flat", bg=THEME["bg_input"], fg=THEME["text_title"], insertbackground=THEME["soul_accent"], highlightbackground=THEME["border"], highlightthickness=1)
+    recipient_entry.pack(fill="x", ipady=4, pady=(0, 6))
+
+    subject_label = tk.Label(form_body, text="Subject (Email only):", font=("Georgia", 9, "bold"), bg=THEME["bg_card"], fg=THEME["text_muted"])
+    subject_label.pack(anchor="w", pady=(3, 2))
+
+    subject_entry = tk.Entry(form_body, font=("Georgia", 10), relief="flat", bg=THEME["bg_input"], fg=THEME["text_title"], insertbackground=THEME["soul_accent"], highlightbackground=THEME["border"], highlightthickness=1)
+    subject_entry.pack(fill="x", ipady=4, pady=(0, 6))
 
     update_mode()
 
-    recipient_label = tk.Label(form_body, text="Recipient (Email or Phone):", font=("Georgia", 10, "bold"), bg=THEME["bg_card"], fg=THEME["text_muted"])
-    recipient_label.pack(anchor="w", pady=(5, 2))
+    body_label = tk.Label(form_body, text="Message:", font=("Georgia", 9, "bold"), bg=THEME["bg_card"], fg=THEME["text_muted"])
+    body_label.pack(anchor="w", pady=(3, 2))
 
-    recipient_entry = tk.Entry(form_body, font=("Georgia", 11), relief="flat", bg=THEME["bg_input"], fg=THEME["text_title"], insertbackground=THEME["soul_accent"], highlightbackground=THEME["border"])
-    recipient_entry.pack(fill="x", ipady=6, pady=(0, 10))
+    body_text = tk.Text(form_body, height=3, font=("Georgia", 10), relief="flat", bg=THEME["bg_input"], fg=THEME["text_title"], insertbackground=THEME["soul_accent"], highlightbackground=THEME["border"], highlightthickness=1, padx=6, pady=4)
+    body_text.pack(fill="x", pady=(0, 10))
 
-    subject_label = tk.Label(form_body, text="Subject (Email only):", font=("Georgia", 10, "bold"), bg=THEME["bg_card"], fg=THEME["text_muted"])
-    subject_label.pack(anchor="w", pady=(5, 2))
+    btn_row = tk.Frame(form_body, bg=THEME["bg_card"])
+    btn_row.pack(pady=2)
 
-    subject_entry = tk.Entry(form_body, font=("Georgia", 11), relief="flat", bg=THEME["bg_input"], fg=THEME["text_title"], insertbackground=THEME["soul_accent"], highlightbackground=THEME["border"])
-    subject_entry.pack(fill="x", ipady=6, pady=(0, 10))
+    send_btn = create_rounded_button(btn_row, "Send Message", lambda: send_message(mode_var, recipient_entry, subject_entry, body_text), THEME["soul_bg"], THEME["soul_accent"], THEME["soul_hover"], width=190, height=34, border_color=THEME["soul_accent"])
+    send_btn.pack(side="left", padx=5)
 
-    body_label = tk.Label(form_body, text="Message:", font=("Georgia", 10, "bold"), bg=THEME["bg_card"], fg=THEME["text_muted"])
-    body_label.pack(anchor="w", pady=(5, 2))
+    view_msg_btn = create_rounded_button(btn_row, "View Sent Log", lambda: show_message_log(msg_log_container), THEME["bg_input"], THEME["text_body"], THEME["soul_bg"], width=190, height=34, border_color=THEME["border"])
+    view_msg_btn.pack(side="left", padx=5)
 
-    body_text = tk.Text(form_body, height=4, font=("Georgia", 10), relief="flat", bg=THEME["bg_input"], fg=THEME["text_title"], insertbackground=THEME["soul_accent"], highlightbackground=THEME["border"], padx=6, pady=6)
-    body_text.pack(fill="x", pady=(0, 14))
+    msg_log_container = tk.Frame(window, bg=THEME["bg_card"], width=500, height=165, highlightbackground=THEME["border"], highlightthickness=2)
+    msg_log_container.pack(pady=(0, 12))
+    msg_log_container.pack_propagate(False)
 
-    send_btn = create_rounded_button(form_body, "Send Message", lambda: send_message(mode_var, recipient_entry, subject_entry, body_text), THEME["soul_bg"], THEME["soul_accent"], THEME["soul_hover"], border_color=THEME["soul_accent"])
-    send_btn.pack(pady=4)
 
 #FAKE DATA FUNCTIONS
 def generate_and_update(card_container, field_choices, session_counter, count_label):
